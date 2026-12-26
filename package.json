@@ -1,0 +1,13 @@
+{
+  "name": "fashion3d-ai-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fashion3D AI Studio - Universal AI Fashion Image-to-3D Model Generator",
+  "scripts": {
+    "install:frontend": "cd frontend && npm install",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "dev:backend": "cd backend && uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
+    "test:backend": "pytest tests -v"
+  }
+}

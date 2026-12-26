@@ -1,0 +1,35 @@
+# Core Web Framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+pydantic>=2.9.0
+email-validator>=2.2.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
+
+# Database & Security
+sqlalchemy>=2.0.35
+aiosqlite>=0.20.0
+# psycopg2-binary>=2.9.9  # Uncomment for PostgreSQL in production
+PyJWT>=2.9.0
+bcrypt>=4.2.0
+slowapi>=0.1.9
+
+# Computer Vision & AI Fashion Analysis
+numpy>=1.26.0
+scipy>=1.13.0
+pillow>=10.4.0
+opencv-python>=4.10.0
+scikit-image>=0.24.0
+scikit-learn>=1.5.0
+rembg>=2.0.60
+onnxruntime>=1.19.0
+# mediapipe>=0.10.14  # Optional: enable on compatible numpy<2.3 / Python 3.11 environment
+
+# 3D Mesh Generation, PBR Textures & Export (GLB / GLTF / OBJ)
+trimesh>=4.5.0
+pygltflib>=1.16.2
+
+# Testing & HTTP Client
+pytest>=8.3.0
+httpx>=0.27.2

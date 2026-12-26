@@ -1,0 +1,39 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+
+# Node / Frontend Build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local Runtime Storage & Databases
+storage/uploads/*
+storage/generated_models/*
+storage/textures/*
+storage/previews/*
+storage/*.db
+storage/*.sqlite*
+!storage/uploads/.gitkeep
+!storage/generated_models/.gitkeep
+!storage/textures/.gitkeep
+!storage/previews/.gitkeep
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
