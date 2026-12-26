@@ -14,7 +14,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import { api, getAuthToken, setAuthToken } from './services/api';
+import { api, getApiHost, getAuthToken, setApiHost, setAuthToken } from './services/api';
 import Dashboard from './pages/Dashboard';
 import CreateModel from './pages/CreateModel';
 import AnalysisPanel from './components/AnalysisPanel';
@@ -55,6 +55,9 @@ function AuthGate({ onAuthenticated }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showBackend, setShowBackend] = useState(false);
+  const [backendUrl, setBackendUrl] = useState(getApiHost());
+  const [backendStatus, setBackendStatus] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -167,6 +170,62 @@ function AuthGate({ onAuthenticated }) {
             {mode === 'login' ? 'Create account' : 'Sign in'}
           </button>
         </p>
+
+        <div className="border-t border-[#EFECE6] pt-3 text-center">
+          <button
+            type="button"
+            onClick={() => setShowBackend((v) => !v)}
+            className="text-[11px] font-medium text-[#7B756D] hover:text-[#111111] underline"
+          >
+            {showBackend ? 'Hide Backend Connection' : 'Backend Connection Settings'}
+          </button>
+          {showBackend && (
+            <div className="mt-3 space-y-2 rounded-xl border border-[#E5E0D8] bg-[#FAF8F5] p-3 text-left">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#5C5852]">
+                FastAPI Backend URL
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  value={backendUrl}
+                  onChange={(e) => setBackendUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:8000"
+                  className="flex-1 rounded-lg border border-[#D7D1C8] bg-white px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setApiHost(backendUrl);
+                    setBackendStatus('Checking...');
+                    try {
+                      await api.health();
+                      setBackendStatus('Connected!');
+                      setError('');
+                    } catch (err) {
+                      setBackendStatus(`Unreachable (${err.message})`);
+                    }
+                  }}
+                  className="rounded-lg bg-[#111111] px-3 py-1.5 text-[11px] font-medium text-white"
+                >
+                  Save
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#6B665F]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackendUrl('http://127.0.0.1:8000');
+                    setApiHost('http://127.0.0.1:8000');
+                  }}
+                  className="underline hover:text-[#111111]"
+                >
+                  Use local (127.0.0.1:8000)
+                </button>
+                {backendStatus && <span className="font-medium text-[#111111]">{backendStatus}</span>}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

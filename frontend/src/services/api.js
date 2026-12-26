@@ -1,12 +1,25 @@
-const API_HOST = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-const API_BASE = `${API_HOST}/api`;
+const ENV_API_HOST = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+export function getApiHost() {
+  const custom = (localStorage.getItem('fashion3d_api_url') || '').trim().replace(/\/+$/, '');
+  return custom || ENV_API_HOST;
+}
+
+export function setApiHost(url) {
+  const cleaned = (url || '').trim().replace(/\/+$/, '');
+  if (cleaned) {
+    localStorage.setItem('fashion3d_api_url', cleaned);
+  } else {
+    localStorage.removeItem('fashion3d_api_url');
+  }
+}
 
 export function resolveAssetUrl(url) {
   if (!url) return '';
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
     return url;
   }
-  return `${API_HOST}${url.startsWith('/') ? '' : '/'}${url}`;
+  return `${getApiHost()}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
 export function getAuthToken() {
@@ -31,7 +44,8 @@ async function apiRequest(path, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const apiBase = `${getApiHost()}/api`;
+  const res = await fetch(`${apiBase}${path}`, {
     ...options,
     headers,
   });
@@ -41,8 +55,14 @@ async function apiRequest(path, options = {}) {
     window.dispatchEvent(new CustomEvent('fashion3d:unauthorized'));
   }
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
+    if (res.status === 404 && !getApiHost() && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      throw new Error(
+        'Backend AI server is not connected (404). Click "Backend Connection" below to connect http://127.0.0.1:8000 (after running start_studio.bat) or your hosted FastAPI URL.'
+      );
+    }
     const msg = data.detail || data.message || `Request failed (${res.status})`;
     throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
   }
@@ -69,7 +89,7 @@ export const api = {
 
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${API_BASE}/upload-image`);
+      xhr.open('POST', `${getApiHost()}/api/upload-image`);
       const token = getAuthToken();
       if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 

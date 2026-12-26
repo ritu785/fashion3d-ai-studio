@@ -38,6 +38,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_private_network_header(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
 # Serve generated 3D assets, textures, previews, and uploaded images
 app.mount("/storage", StaticFiles(directory=str(settings.storage_path)), name="storage")
 
