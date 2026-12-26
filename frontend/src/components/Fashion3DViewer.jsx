@@ -48,6 +48,22 @@ function LoadedFashionScene({ glbUrl, viewMode, autoRotate }) {
           if (obj.isMesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
+            if (obj.geometry) {
+              obj.geometry.computeVertexNormals();
+            }
+            if (obj.material) {
+              obj.material.flatShading = false;
+              ['map', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach((k) => {
+                const tex = obj.material[k];
+                if (tex) {
+                  tex.anisotropy = 8;
+                  tex.minFilter = THREE.LinearMipmapLinearFilter;
+                  tex.magFilter = THREE.LinearFilter;
+                  tex.needsUpdate = true;
+                }
+              });
+              obj.material.needsUpdate = true;
+            }
             origMap.set(obj.uuid, obj.material.clone());
           }
         });
@@ -82,11 +98,13 @@ function LoadedFashionScene({ glbUrl, viewMode, autoRotate }) {
           color: obj.name.includes('Avatar') ? '#DFD8CE' : '#C8BEB0',
           roughness: 0.65,
           metalness: 0.05,
+          flatShading: false,
           side: THREE.DoubleSide,
         });
       } else if (viewMode === 'material') {
         const mat = orig.clone();
         mat.wireframe = false;
+        mat.flatShading = false;
         if (!obj.name.includes('Avatar')) {
           mat.roughness = Math.max(0.15, (mat.roughness ?? 0.45) * 0.7);
           mat.metalness = Math.min(0.65, (mat.metalness ?? 0.1) + 0.2);
@@ -97,6 +115,7 @@ function LoadedFashionScene({ glbUrl, viewMode, autoRotate }) {
         // realistic & closeup
         const mat = orig.clone();
         mat.wireframe = false;
+        mat.flatShading = false;
         mat.side = THREE.DoubleSide;
         obj.material = mat;
       }
@@ -118,20 +137,21 @@ function LoadedFashionScene({ glbUrl, viewMode, autoRotate }) {
   );
 }
 
-function CameraRig({ presetKey, zoomDelta, controlsRef }) {
+function CameraRig({ presetKey, zoomDelta, controlsRef, animatingRef }) {
   const { camera } = useThree();
+  const desiredPosRef = useRef(new THREE.Vector3(...CAMERA_PRESETS.three_quarter.pos));
+  const desiredTargetRef = useRef(new THREE.Vector3(...CAMERA_PRESETS.three_quarter.target));
 
   useEffect(() => {
     const preset = CAMERA_PRESETS[presetKey] || CAMERA_PRESETS.three_quarter;
-    camera.position.set(...preset.pos);
-    if (controlsRef.current) {
-      controlsRef.current.target.set(...preset.target);
-      controlsRef.current.update();
-    }
-  }, [presetKey, camera, controlsRef]);
+    desiredPosRef.current.set(...preset.pos);
+    desiredTargetRef.current.set(...preset.target);
+    animatingRef.current = true;
+  }, [presetKey, animatingRef]);
 
   useEffect(() => {
     if (!zoomDelta || !controlsRef.current) return;
+    animatingRef.current = false;
     const dir = new THREE.Vector3().subVectors(camera.position, controlsRef.current.target);
     dir.multiplyScalar(zoomDelta > 0 ? 0.82 : 1.22);
     if (dir.length() >= 0.45 && dir.length() <= 6.5) {
@@ -140,12 +160,24 @@ function CameraRig({ presetKey, zoomDelta, controlsRef }) {
     }
   }, [zoomDelta, camera, controlsRef]);
 
+  useFrame((_, delta) => {
+    if (!animatingRef.current || !controlsRef.current) return;
+    const alpha = 1 - Math.exp(-delta * 7.5);
+    camera.position.lerp(desiredPosRef.current, alpha);
+    controlsRef.current.target.lerp(desiredTargetRef.current, alpha);
+    controlsRef.current.update();
+    if (camera.position.distanceTo(desiredPosRef.current) < 0.01) {
+      animatingRef.current = false;
+    }
+  });
+
   return null;
 }
 
 export default function Fashion3DViewer({ glbUrl, meshStats, modelTitle = '3D Fashion Model' }) {
   const containerRef = useRef(null);
   const controlsRef = useRef(null);
+  const animatingRef = useRef(false);
   const [cameraPreset, setCameraPreset] = useState('three_quarter');
   const [viewMode, setViewMode] = useState('realistic');
   const [autoRotate, setAutoRotate] = useState(false);
@@ -229,13 +261,23 @@ export default function Fashion3DViewer({ glbUrl, meshStats, modelTitle = '3D Fa
       {/* 3D Canvas */}
       <div className="relative h-[540px] w-full bg-gradient-to-b from-[#FAF8F5] via-[#F4F0EA] to-[#EAE4DA]">
         {glbUrl ? (
-          <Canvas shadows dpr={[1, 2]} camera={{ position: [1.45, 1.15, 2.05], fov: 38 }}>
+          <Canvas
+            shadows
+            dpr={[1, 2]}
+            gl={{
+              antialias: true,
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.05,
+            }}
+            camera={{ position: [1.45, 1.15, 2.05], fov: 38 }}
+          >
             <color attach="background" args={['#F6F3EE']} />
             <ambientLight intensity={0.55} />
             <directionalLight
               position={[2.8, 4.2, 3.2]}
               intensity={1.55}
               castShadow
+              shadow-bias={-0.0004}
               shadow-mapSize-width={1024}
               shadow-mapSize-height={1024}
             />
@@ -254,9 +296,12 @@ export default function Fashion3DViewer({ glbUrl, meshStats, modelTitle = '3D Fa
             </Suspense>
 
             <ContactShadows position={[0, 0, 0]} opacity={0.35} scale={3.2} blur={2.4} far={2.0} />
-            <CameraRig presetKey={cameraPreset} zoomDelta={zoomSignal} controlsRef={controlsRef} />
+            <CameraRig presetKey={cameraPreset} zoomDelta={zoomSignal} controlsRef={controlsRef} animatingRef={animatingRef} />
             <OrbitControls
               ref={controlsRef}
+              onStart={() => {
+                animatingRef.current = false;
+              }}
               enableDamping
               dampingFactor={0.07}
               minDistance={0.45}

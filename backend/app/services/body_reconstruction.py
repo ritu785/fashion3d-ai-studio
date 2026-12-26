@@ -1,8 +1,20 @@
 import math
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 import trimesh
 from PIL import Image
+
+
+def _smooth_mesh(mesh: trimesh.Trimesh, iterations: int = 4) -> trimesh.Trimesh:
+    """Apply volume-preserving Taubin smoothing and recompute smooth vertex normals."""
+    try:
+        trimesh.smoothing.filter_taubin(mesh, lamb=0.45, nu=-0.48, iterations=iterations)
+    except Exception:
+        pass
+    mesh.fix_normals()
+    _ = mesh.vertex_normals
+    return mesh
 
 
 def _hex_to_rgba(hex_color: str, alpha: int = 255) -> List[int]:
@@ -76,21 +88,24 @@ def _loft_rings(
 def _build_limb_tube(
     joints: List[np.ndarray],
     radii: List[Tuple[float, float]],
-    n_seg: int = 20,
-    steps_per_seg: int = 8,
+    n_seg: int = 28,
+    steps_per_seg: int = 12,
 ) -> trimesh.Trimesh:
-    """Build a smooth articulated anatomical limb along 3D joint polyline."""
-    pts: List[np.ndarray] = []
-    rads: List[Tuple[float, float]] = []
+    """Build a smooth articulated anatomical limb along a cubic-interpolated joint curve."""
+    joints_arr = np.array(joints, dtype=np.float64)
+    rad_arr = np.array(radii, dtype=np.float64)
+    t_orig = np.linspace(0.0, 1.0, len(joints_arr))
+    total_steps = max(16, (len(joints_arr) - 1) * steps_per_seg + 1)
+    t_dense = np.linspace(0.0, 1.0, total_steps)
 
-    for i in range(len(joints) - 1):
-        p0, p1 = joints[i], joints[i + 1]
-        r0, r1 = radii[i], radii[i + 1]
-        count = steps_per_seg if i < len(joints) - 2 else steps_per_seg + 1
-        for k in range(count):
-            t = k / steps_per_seg
-            pts.append((1 - t) * p0 + t * p1)
-            rads.append(((1 - t) * r0[0] + t * r1[0], (1 - t) * r0[1] + t * r1[1]))
+    pts_x = PchipInterpolator(t_orig, joints_arr[:, 0])(t_dense)
+    pts_y = PchipInterpolator(t_orig, joints_arr[:, 1])(t_dense)
+    pts_z = PchipInterpolator(t_orig, joints_arr[:, 2])(t_dense)
+    pts = [np.array([pts_x[i], pts_y[i], pts_z[i]]) for i in range(total_steps)]
+
+    rx_dense = PchipInterpolator(t_orig, rad_arr[:, 0])(t_dense)
+    rz_dense = PchipInterpolator(t_orig, rad_arr[:, 1])(t_dense)
+    rads = [(float(rx_dense[i]), float(rz_dense[i])) for i in range(total_steps)]
 
     rings: List[np.ndarray] = []
     up_ref = np.array([0.0, 0.0, 1.0])
@@ -116,7 +131,7 @@ def _build_limb_tube(
             ring[s] = center + side * (rx * math.cos(th)) + fwd * (rz * math.sin(th))
         rings.append(ring)
 
-    return _loft_rings(rings, cap_bottom=True, cap_top=True)
+    return _smooth_mesh(_loft_rings(rings, cap_bottom=True, cap_top=True), iterations=3)
 
 
 def reconstruct_human_avatar(
@@ -197,17 +212,22 @@ def reconstruct_human_avatar(
         (1.53, 0.052, 0.052, 0.0, 0.0),
     ]
 
-    ys_anchor = [p[0] for p in torso_profile_pts]
-    y_samples = np.linspace(0.76, 1.53, 44)
-    n_seg = 48
+    ys_anchor = np.array([p[0] for p in torso_profile_pts], dtype=np.float64)
+    rx_interp = PchipInterpolator(ys_anchor, [p[1] for p in torso_profile_pts])
+    rz_interp = PchipInterpolator(ys_anchor, [p[2] for p in torso_profile_pts])
+    cx_interp = PchipInterpolator(ys_anchor, [p[3] for p in torso_profile_pts])
+    cz_interp = PchipInterpolator(ys_anchor, [p[4] for p in torso_profile_pts])
+
+    y_samples = np.linspace(0.76, 1.53, 64)
+    n_seg = 64
     torso_rings: List[np.ndarray] = []
     torso_radii_lookup: List[Dict[str, float]] = []
 
     for y in y_samples:
-        rx = float(np.interp(y, ys_anchor, [p[1] for p in torso_profile_pts]))
-        rz = float(np.interp(y, ys_anchor, [p[2] for p in torso_profile_pts]))
-        cx = float(np.interp(y, ys_anchor, [p[3] for p in torso_profile_pts]))
-        cz = float(np.interp(y, ys_anchor, [p[4] for p in torso_profile_pts]))
+        rx = float(rx_interp(y))
+        rz = float(rz_interp(y))
+        cx = float(cx_interp(y))
+        cz = float(cz_interp(y))
 
         ring = np.zeros((n_seg, 3), dtype=np.float64)
         bust_factor = max(0.0, 1.0 - abs(y - 1.24) / 0.11) if avatar_type != "masculine" else 0.0
@@ -239,7 +259,7 @@ def reconstruct_human_avatar(
             "cz": round(cz, 4),
         })
 
-    torso_mesh = _loft_rings(torso_rings, cap_bottom=True, cap_top=True)
+    torso_mesh = _smooth_mesh(_loft_rings(torso_rings, cap_bottom=True, cap_top=True), iterations=4)
 
     # --- 2. Sculpted Head ---
     head_profile = [
@@ -252,15 +272,20 @@ def reconstruct_human_avatar(
         (1.745, 0.042, 0.052, -0.006),
         (1.76, 0.012, 0.014, -0.006),
     ]
+    hy_anch = np.array([p[0] for p in head_profile], dtype=np.float64)
+    hrx_i = PchipInterpolator(hy_anch, [p[1] for p in head_profile])
+    hrz_i = PchipInterpolator(hy_anch, [p[2] for p in head_profile])
+    hcz_i = PchipInterpolator(hy_anch, [p[3] for p in head_profile])
     head_rings = []
-    for yh, rx, rz, cz in head_profile:
-        ring = np.zeros((32, 3), dtype=np.float64)
-        for s in range(32):
-            th = 2.0 * math.pi * s / 32
-            nose_bump = 0.012 * max(0.0, math.sin(th)) ** 8 if abs(yh - 1.62) < 0.03 else 0.0
+    for yh in np.linspace(1.52, 1.76, 22):
+        rx, rz, cz = float(hrx_i(yh)), float(hrz_i(yh)), float(hcz_i(yh))
+        ring = np.zeros((44, 3), dtype=np.float64)
+        for s in range(44):
+            th = 2.0 * math.pi * s / 44
+            nose_bump = 0.011 * max(0.0, math.sin(th)) ** 8 if abs(yh - 1.62) < 0.03 else 0.0
             ring[s] = [rx * math.cos(th), yh * height_scale, cz + (rz + nose_bump) * math.sin(th)]
         head_rings.append(ring)
-    head_mesh = _loft_rings(head_rings, cap_bottom=True, cap_top=True)
+    head_mesh = _smooth_mesh(_loft_rings(head_rings, cap_bottom=True, cap_top=True), iterations=4)
 
     # --- 3. Arms & Hands ---
     sh_y = 1.38 * height_scale

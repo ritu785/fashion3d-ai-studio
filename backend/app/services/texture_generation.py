@@ -88,11 +88,15 @@ def generate_pbr_fabric_textures(
     core_patch = crop_rgb[int(tex_size * 0.28): int(tex_size * 0.62), int(half_w * 0.24): int(half_w * 0.76)]
     tiled_core = cv2.resize(core_patch, (half_w, tex_size), interpolation=cv2.INTER_CUBIC)
     back_rgb = cv2.addWeighted(front_mirrored, 0.48, tiled_core, 0.52, 0)
+    back_rgb = cv2.bilateralFilter(back_rgb, d=5, sigmaColor=24, sigmaSpace=24)
     # Keep bottom decorative border (bottom 14%) consistent across front & back
     border_start = int(tex_size * 0.85)
     back_rgb[border_start:, :] = cv2.addWeighted(front_mirrored[border_start:, :], 0.80, back_rgb[border_start:, :], 0.20, 0)
 
     albedo = np.hstack([crop_rgb, back_rgb])
+    # Subtle Gaussian feather across center UV seam so front-back side seams stay smooth
+    seam_band = albedo[:, half_w - 6: half_w + 6, :].copy()
+    albedo[:, half_w - 6: half_w + 6, :] = cv2.GaussianBlur(seam_band, (5, 5), 1.5)
 
     # Subtle fabric weave micro-texture + embroidery relief -> Tangent-space Normal Map
     gray = cv2.cvtColor(albedo, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0

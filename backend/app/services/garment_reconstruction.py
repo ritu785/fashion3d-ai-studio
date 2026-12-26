@@ -1,7 +1,20 @@
 import math
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
+from scipy.interpolate import PchipInterpolator
+from scipy.ndimage import gaussian_filter1d
 import trimesh
+
+
+def _smooth_garment_mesh(mesh: trimesh.Trimesh, iterations: int = 4) -> trimesh.Trimesh:
+    """Volume-preserving Taubin surface smoothing + clean vertex normal generation."""
+    try:
+        trimesh.smoothing.filter_taubin(mesh, lamb=0.45, nu=-0.48, iterations=iterations)
+    except Exception:
+        pass
+    mesh.fix_normals()
+    _ = mesh.vertex_normals
+    return mesh
 
 
 def _interp_torso(torso_rings: List[Dict[str, float]], y: float) -> Tuple[float, float, float, float]:
@@ -122,8 +135,7 @@ def _build_double_walled_shell(
         process=False,
     )
     mesh.visual = trimesh.visual.TextureVisuals(uv=np.array(uvs, dtype=np.float64))
-    mesh.fix_normals()
-    return mesh
+    return _smooth_garment_mesh(mesh, iterations=4)
 
 
 def _build_sleeve_mesh(
@@ -157,21 +169,21 @@ def _build_sleeve_mesh(
     base_r *= arm_scale
     flare_r *= arm_scale
 
-    n_rings = 16
-    n_seg = 24
+    n_rings = 24
+    n_seg = 32
     pts: List[np.ndarray] = []
     rads: List[float] = []
+    arm_pts_orig = np.array([p_shoulder, p_elbow, p_wrist], dtype=np.float64)
+    t_orig = np.array([0.0, 0.5, 1.0])
+    t_samples = np.linspace(0.0, max_t, n_rings)
+    px_i = PchipInterpolator(t_orig, arm_pts_orig[:, 0])(t_samples)
+    py_i = PchipInterpolator(t_orig, arm_pts_orig[:, 1])(t_samples)
+    pz_i = PchipInterpolator(t_orig, arm_pts_orig[:, 2])(t_samples)
     for i in range(n_rings):
-        t = (i / (n_rings - 1)) * max_t
-        if t <= 0.5:
-            u = t / 0.5
-            pt = (1 - u) * p_shoulder + u * p_elbow
-        else:
-            u = (t - 0.5) / 0.5
-            pt = (1 - u) * p_elbow + u * p_wrist
-        pts.append(pt)
+        pts.append(np.array([px_i[i], py_i[i], pz_i[i]]))
         frac = i / (n_rings - 1)
-        r = base_r * (1 - frac) + flare_r * frac
+        smooth_frac = 0.5 - 0.5 * math.cos(math.pi * frac)
+        r = base_r * (1 - smooth_frac) + flare_r * smooth_frac
         if "puff" in sl:
             r += 0.025 * math.sin(math.pi * frac)
         rads.append(r)
@@ -209,8 +221,7 @@ def _build_sleeve_mesh(
 
     mesh = trimesh.Trimesh(vertices=verts, faces=np.array(faces, dtype=np.int64), process=False)
     mesh.visual = trimesh.visual.TextureVisuals(uv=np.array(uvs, dtype=np.float64))
-    mesh.fix_normals()
-    return mesh
+    return _smooth_garment_mesh(mesh, iterations=3)
 
 
 def _build_trouser_legs(
@@ -236,21 +247,18 @@ def _build_trouser_legs(
         else:
             end_pt = ankle
 
-        n_rings = 24
-        n_seg = 28
-        pts, rads = [], []
-        for i in range(n_rings):
-            frac = i / (n_rings - 1)
-            if frac <= 0.5:
-                u = frac / 0.5
-                p = (1 - u) * hip + u * knee
-                r = (0.092 * (1 - u) + 0.068 * u) * leg_scale
-            else:
-                u = (frac - 0.5) / 0.5
-                p = (1 - u) * knee + u * end_pt
-                r = (0.068 * (1 - u) + 0.062 * flare_scale * u) * leg_scale
-            pts.append(p)
-            rads.append(r)
+        n_rings = 32
+        n_seg = 36
+        t_orig = np.array([0.0, 0.5, 1.0])
+        leg_pts_orig = np.array([hip, knee, end_pt], dtype=np.float64)
+        leg_rads_orig = np.array([0.092 * leg_scale, 0.068 * leg_scale, 0.062 * flare_scale * leg_scale])
+        t_dense = np.linspace(0.0, 1.0, n_rings)
+        lx = PchipInterpolator(t_orig, leg_pts_orig[:, 0])(t_dense)
+        ly = PchipInterpolator(t_orig, leg_pts_orig[:, 1])(t_dense)
+        lz = PchipInterpolator(t_orig, leg_pts_orig[:, 2])(t_dense)
+        lr = PchipInterpolator(t_orig, leg_rads_orig)(t_dense)
+        pts = [np.array([lx[i], ly[i], lz[i]]) for i in range(n_rings)]
+        rads = [float(lr[i]) for i in range(n_rings)]
 
         rings = []
         uvs = []
@@ -280,8 +288,7 @@ def _build_trouser_legs(
                 faces.append([r0 + s, r1 + sn, r1 + s])
         m = trimesh.Trimesh(vertices=verts, faces=np.array(faces, dtype=np.int64), process=False)
         m.visual = trimesh.visual.TextureVisuals(uv=np.array(uvs, dtype=np.float64))
-        m.fix_normals()
-        parts.append(m)
+        parts.append(_smooth_garment_mesh(m, iterations=3))
 
     return trimesh.util.concatenate(parts)
 
@@ -464,18 +471,15 @@ def reconstruct_garment_3d(
 
     # Primary torso/dress/skirt shell
     shell_bottom_y = 0.78 * height_scale if is_two_piece_trouser else bottom_y
-    n_rings = 56
-    n_seg = 64
+    n_rings = 72
+    n_seg = 80
     thetas = np.linspace(0.0, 2.0 * math.pi, n_seg, endpoint=False)
     y_grid = np.linspace(shell_bottom_y, top_y, n_rings)
 
-    # Resample extracted image silhouette widths onto our n_rings
-    # raw_widths[0] is top of garment, raw_widths[-1] is bottom
-    img_w_resampled = np.interp(
-        np.linspace(0, len(raw_widths) - 1, n_rings),
-        np.arange(len(raw_widths)),
-        raw_widths[::-1],  # reverse so index 0 = bottom, -1 = top
-    )
+    # Smooth extracted image silhouette widths to eliminate pixel stair-stepping
+    smoothed_raw = gaussian_filter1d(np.asarray(raw_widths[::-1], dtype=np.float64), sigma=2.2, mode="nearest")
+    x_raw = np.linspace(0.0, 1.0, len(smoothed_raw))
+    img_w_resampled = PchipInterpolator(x_raw, smoothed_raw)(np.linspace(0.0, 1.0, n_rings))
     ref_chest_w = max(0.18, float(np.median(img_w_resampled[int(n_rings * 0.68): int(n_rings * 0.85)])))
 
     rings_outer: List[np.ndarray] = []
