@@ -60,7 +60,7 @@ async function apiRequest(path, options = {}) {
   if (!res.ok) {
     if (res.status === 404 && !getApiHost() && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
       throw new Error(
-        'Backend AI server is not connected (404). Click "Backend Connection" below to connect http://127.0.0.1:8000 (after running start_studio.bat) or your hosted FastAPI URL.'
+        'Backend AI server is not connected (404). Click "Backend Connection Settings" below to connect http://127.0.0.1:8010 (or your hosted FastAPI URL).'
       );
     }
     const msg = data.detail || data.message || `Request failed (${res.status})`;

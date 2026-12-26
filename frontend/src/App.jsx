@@ -189,7 +189,7 @@ function AuthGate({ onAuthenticated }) {
                   type="url"
                   value={backendUrl}
                   onChange={(e) => setBackendUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:8000"
+                  placeholder="http://127.0.0.1:8010"
                   className="flex-1 rounded-lg border border-[#D7D1C8] bg-white px-2.5 py-1.5 text-xs"
                 />
                 <button
@@ -214,12 +214,12 @@ function AuthGate({ onAuthenticated }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setBackendUrl('http://127.0.0.1:8000');
-                    setApiHost('http://127.0.0.1:8000');
+                    setBackendUrl('http://127.0.0.1:8010');
+                    setApiHost('http://127.0.0.1:8010');
                   }}
                   className="underline hover:text-[#111111]"
                 >
-                  Use local (127.0.0.1:8000)
+                  Use local (127.0.0.1:8010)
                 </button>
                 {backendStatus && <span className="font-medium text-[#111111]">{backendStatus}</span>}
               </div>
